@@ -34,7 +34,7 @@ impl InstantLoad {
             }
             LoadFrequency::Weekly => {
                 let time_day = NaiveDateTime::new(
-                    NaiveDate::from_ymd_opt(now.year(), now.month(), now.day()).unwrap(),
+                    NaiveDate::from_ymd_opt(now.year(), now.month(), now.day()).unwrap_or_default(),
                     self.time,
                 );
                 if start < time_day && time_day <= now {
@@ -148,7 +148,9 @@ impl InstantLoad {
         match message {
             LoadMessage::FrequencyChanged(f) => self.frequency = f,
             LoadMessage::LoadChanged(e) => self.energy = e,
-            LoadMessage::TimeChanged(t) => self.time = NaiveTime::from_hms_opt(t, 0, 0).unwrap(),
+            LoadMessage::TimeChanged(t) => {
+                self.time = NaiveTime::from_hms_opt(t, 0, 0).unwrap_or_default();
+            }
             LoadMessage::Delete => (),
             LoadMessage::WeekdayChanged(d) => self.weekday = d,
         }

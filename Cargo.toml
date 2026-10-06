@@ -1,5 +1,5 @@
 [package]
-name = "transient_solar_battery_simulation"
+name = "solar_battery_simulation"
 version = "0.1.0"
 edition = "2024"
 
@@ -19,7 +19,6 @@ number_input = {level = "deny", priority = -1}
 unwrap_used = "deny"
 expect_used = "deny"
 indexing_slicing = "deny"
-arithmetic_side_effects = "deny"
 unreachable = "deny"
 unimplemented = "deny"
 unchecked_time_subtraction = "deny"
@@ -28,4 +27,7 @@ string_slice = "deny"
 panic_in_result_fn = "deny"
 panic = "deny"
 exit = "deny"
-as_conversions = "deny"
+
+[package.metadata.bundle]
+name = "Solar Battery Simulation"
+identifier = "com.wright4thejob.solar_battery_simulation"

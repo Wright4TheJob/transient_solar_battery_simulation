@@ -1,6 +1,6 @@
 use crate::gui::AppState;
 use iced::application;
-use transient_solar_battery_simulation::*;
+use solar_battery_simulation::*;
 
 use iced_aw::ICED_AW_FONT_BYTES;
 

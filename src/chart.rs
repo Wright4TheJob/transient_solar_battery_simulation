@@ -24,16 +24,14 @@ pub fn chart(
     let y_max: f32 = ys
         .iter()
         .map(|y| y.clone().into_iter().reduce(f32::max))
-        .filter(|i| i.is_some())
-        .map(|i| i.unwrap())
+        .flatten()
         .reduce(f32::max)
         .unwrap();
 
     let y_secondary_max: f32 = ys_secondary
         .iter()
         .map(|y| y.clone().into_iter().reduce(f32::max))
-        .filter(|i| i.is_some())
-        .map(|i| i.unwrap())
+        .flatten()
         .reduce(f32::max)
         .unwrap();
 

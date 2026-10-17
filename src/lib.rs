@@ -107,7 +107,7 @@ impl SimState {
         self.history_dates.push(self.now);
         self.solar_history.push(self.solar_power());
         self.daylight_history
-            .push(daylight_seconds(self.latitude, self.now.ordinal0()) as f32 / 3600.);
+            .push(daylight_hours(self.latitude, self.now.ordinal0() as f32) as f32 / 3600.);
     }
     #[must_use]
     pub fn actual_solar_energy(&self) -> f32 {
@@ -217,10 +217,8 @@ fn test_step_2() {
     assert_eq!(state.current_stored_energy, 40.)
 }
 #[must_use]
-pub fn daylight_seconds(lat: f32, day: u32) -> u32 {
-    let day_f = f32::from_bits(day);
-    let p =
-        (0.39795 * (0.2163108 + 2. * (0.9671396 * (0.00860 * day_f).tan()).atan()).cos()).asin();
+pub fn daylight_hours(lat: f32, day: f32) -> f32 {
+    let p = (0.39795 * (0.2163108 + 2. * (0.9671396 * (0.00860 * day).tan()).atan()).cos()).asin();
 
     //                           _                                         _
     //                          / sin(0.8333*pi/180) + sin(L*pi/180)*sin(P) \
@@ -228,12 +226,12 @@ pub fn daylight_seconds(lat: f32, day: u32) -> u32 {
     //                          \_          cos(L*pi/180)*cos(P)           _/
     let numerator = 0.8333_f32.to_radians().sin() + lat.to_radians().sin() * p.sin();
     let denom = (lat * PI / 180.).cos() * p.cos();
-    ((24. / PI) * (numerator / denom).acos() * 60. * 60.) as u32
+    (24. / PI) * (numerator / denom).acos()
 }
 
 #[test]
 fn test_daylight_1() {
-    let hours = daylight_seconds(0., 85) as f32 / 3600.;
+    let hours = daylight_hours(0., 85.);
     println!("{hours}");
     let error = (hours - 12.).abs();
     assert!(error < 0.15)
@@ -330,8 +328,8 @@ pub fn earlier_of<T: PartialOrd>(a: T, b: T) -> T {
 }
 #[must_use]
 pub fn sunrise(date: NaiveDate, lat: f32) -> NaiveTime {
-    let light_seconds = daylight_seconds(lat, date.ordinal0());
-    NaiveTime::from_num_seconds_from_midnight_opt(43200 - (light_seconds / 2), 0)
+    let light_hours = daylight_hours(lat, date.ordinal0() as f32);
+    NaiveTime::from_num_seconds_from_midnight_opt(43200 - ((light_hours * 3600.) as u32 / 2), 0)
         .unwrap_or(NaiveTime::from_hms_opt(6, 0, 0).unwrap_or_default())
 }
 #[test]
@@ -341,8 +339,8 @@ fn test_sunrise_1() {
 }
 #[must_use]
 pub fn sunset(date: NaiveDate, lat: f32) -> NaiveTime {
-    let light_hours = daylight_seconds(lat, date.ordinal0());
-    NaiveTime::from_num_seconds_from_midnight_opt(43200 + (light_hours / 2), 0)
+    let light_hours = daylight_hours(lat, date.ordinal0() as f32);
+    NaiveTime::from_num_seconds_from_midnight_opt(43200 + ((light_hours * 3600.) as u32 / 2), 0)
         .unwrap_or(NaiveTime::from_hms_opt(18, 0, 0).unwrap_or_default())
 }
 
@@ -371,7 +369,7 @@ fn test_time_hours() {
 }
 #[must_use]
 pub fn solar_production_curve(now: NaiveDateTime, lat: f32) -> f32 {
-    let light_seconds = daylight_seconds(lat, now.ordinal0());
+    let light_hours = daylight_hours(lat, now.ordinal0() as f32);
     let rise = sunrise(now.date(), lat);
     let set = sunset(now.date(), lat);
     let hour = time_hours(now.time());
@@ -379,7 +377,7 @@ pub fn solar_production_curve(now: NaiveDateTime, lat: f32) -> f32 {
     if now.time() <= rise || now.time() >= set {
         0.
     } else {
-        let time_scaler = (2. * PI) / (light_seconds / 3600) as f32;
+        let time_scaler = (2. * PI) / light_hours;
         let cos_part = (time_scaler * (hour - 12.)).cos();
         0.5 * cos_part + 0.5
     }

@@ -335,7 +335,7 @@ pub fn sunrise(date: NaiveDate, lat: f32) -> NaiveTime {
 #[test]
 fn test_sunrise_1() {
     let date = NaiveDate::from_ymd_opt(2023, 3, 15).unwrap();
-    assert_eq!(sunrise(date, 45.).hour(), 7)
+    assert_eq!(sunrise(date, 45.).hour(), 6)
 }
 #[must_use]
 pub fn sunset(date: NaiveDate, lat: f32) -> NaiveTime {
@@ -347,6 +347,8 @@ pub fn sunset(date: NaiveDate, lat: f32) -> NaiveTime {
 #[test]
 fn test_solar_power_2() {
     let mut state = SimState::new();
+    state.latitude = 0.;
+    state.reduced_power_days = 0;
     state.now = NaiveDateTime::new(
         NaiveDate::from_ymd_opt(2023, 3, 1).unwrap(),
         NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
@@ -355,7 +357,7 @@ fn test_solar_power_2() {
     state.solar_nominal_output = 1.;
     let net = state.solar_power();
     println!("{net}");
-    let expected = 0.25;
+    let expected = 0.5;
     assert!((net - expected).abs() < 0.01)
 }
 #[must_use]

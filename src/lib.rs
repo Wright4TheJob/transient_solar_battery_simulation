@@ -75,6 +75,7 @@ impl SimState {
         self.history_dates = Vec::new();
         self.solar_history = Vec::new();
         self.daylight_history = Vec::new();
+        self.day_in_cycle = 0;
 
         let end = NaiveDate::from_ymd_opt(2023, 12, 31)
             .unwrap_or_default()

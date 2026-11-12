@@ -14,6 +14,7 @@ plotters-iced2 = "0.14"
 
 [lints.clippy]
 pedantic = {level = "deny", priority = -1}
+nursary = {level = "deny", priority = -1}
 # DENY PANICS:
 unwrap_used = "deny"
 expect_used = "deny"

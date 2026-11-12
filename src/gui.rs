@@ -85,8 +85,18 @@ impl AppState {
             }
             Message::LoadChanged(load) => self.sim_state.load = load,
             Message::LatitudeChanged(lat) => self.sim_state.latitude = lat,
-            Message::StartDateChanged(day) => self.sim_state.start_day = day,
-            Message::EndDateChanged(day) => self.sim_state.end_day = day,
+            Message::StartDateChanged(day) => {
+                self.sim_state.start_day = day;
+                if self.sim_state.start_day > self.sim_state.end_day {
+                    self.sim_state.end_day = self.sim_state.start_day + 1;
+                }
+            }
+            Message::EndDateChanged(day) => {
+                self.sim_state.end_day = day;
+                if self.sim_state.start_day > self.sim_state.end_day {
+                    self.sim_state.start_day = self.sim_state.end_day - 1;
+                }
+            }
             Message::ChartEvent(_) => (),
             Message::AxisChoiceChanged(axis) => self.second_axis = axis,
             Message::InitialChargeChanged(charge) => self.sim_state.initial_charge = charge,

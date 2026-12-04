@@ -26,6 +26,7 @@ pub struct SimState {
     pub reduced_power_days_cycle: usize,
     day_in_cycle: usize,
     pub point_loads: HashMap<usize, InstantLoad>,
+    pub battery_overdrawn: bool,
 }
 impl SimState {
     #[must_use]
@@ -34,7 +35,7 @@ impl SimState {
             load: 25.,
             battery_capacity: 1000.,
             solar_nominal_output: 100.,
-            current_stored_energy: 0.,
+            current_stored_energy: 1.,
             charge_history: Vec::new(),
             latitude: 36.,
             history_dates: Vec::new(),
@@ -47,12 +48,13 @@ impl SimState {
             end_day: 364,
             solar_history: Vec::new(),
             daylight_history: Vec::new(),
-            initial_charge: 0.,
+            initial_charge: 1.,
             reduced_power_percent: 1.0,
             reduced_power_days: 0,
             reduced_power_days_cycle: 2,
             day_in_cycle: 1,
             point_loads: HashMap::new(),
+            battery_overdrawn: false,
         }
     }
     #[must_use]
@@ -70,11 +72,12 @@ impl SimState {
             .and_hms_opt(0, 0, 0)
             .unwrap_or_default();
 
-        self.current_stored_energy = self.initial_charge * self.battery_capacity / 100.;
+        self.current_stored_energy = self.initial_charge * self.battery_capacity;
         self.charge_history = Vec::new();
         self.history_dates = Vec::new();
         self.solar_history = Vec::new();
         self.daylight_history = Vec::new();
+        self.battery_overdrawn = false;
 
         let end = NaiveDate::from_ymd_opt(2023, 12, 31)
             .unwrap_or_default()
@@ -95,6 +98,9 @@ impl SimState {
         let unbounded_charge = self.current_stored_energy + delta;
 
         self.charge_history.push(self.current_stored_energy);
+        if unbounded_charge < 0. {
+            self.battery_overdrawn = true;
+        }
         self.current_stored_energy = clip(unbounded_charge, 0., self.battery_capacity);
         let last_day = self.now.day();
         self.now += self.step_size;
@@ -152,6 +158,7 @@ impl Default for SimState {
         state.solar_nominal_output = 100.;
         state.load = 25.;
         state.latitude = 36.;
+        state.battery_overdrawn = false;
         state
     }
 }

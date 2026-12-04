@@ -99,7 +99,7 @@ impl AppState {
             }
             Message::ChartEvent(_) => (),
             Message::AxisChoiceChanged(axis) => self.second_axis = axis,
-            Message::InitialChargeChanged(charge) => self.sim_state.initial_charge = charge,
+            Message::InitialChargeChanged(charge) => self.sim_state.initial_charge = charge / 100.,
             Message::ReducedPowerPercentChanged(percent) => {
                 self.sim_state.reduced_power_percent = percent as f32 / 100.;
             }
@@ -160,7 +160,7 @@ impl AppState {
         )
         .step(1.);
         let initial_charge_input = NumberInput::new(
-            &self.sim_state.initial_charge,
+            &(self.sim_state.initial_charge * 100.),
             0. ..=100.,
             Message::InitialChargeChanged,
         )
@@ -246,7 +246,7 @@ impl AppState {
         }))
         .spacing(10);
         let number_input_width = 100.;
-        let inputs = column![
+        let mut inputs = column![
             row![text("Settings").width(Length::Fill)],
             row![
                 text("Battery Capacity [Wh]").width(Length::Fill),
@@ -297,6 +297,10 @@ impl AppState {
             rule::horizontal(1),
             choose_axis
         ];
+        let warning_text = text("Battery is insufficient for the load and conditions");
+        if self.sim_state.battery_overdrawn {
+            inputs = inputs.push(row![warning_text]);
+        }
         let content = row![
             scrollable(inputs.padding(10).spacing(10).width(Length::Fill))
                 .width(Length::Fixed(350.)),

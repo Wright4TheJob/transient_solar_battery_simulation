@@ -1,163 +1,183 @@
-pub mod chart;
 pub mod gui;
 pub mod instant_load;
 use crate::instant_load::InstantLoad;
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use std::collections::HashMap;
 use std::f32::consts::PI;
+
 #[derive(Debug, Clone)]
-pub struct SimState {
-    pub load: f32,                  // watts
-    pub battery_capacity: f32,      // Wh
-    pub current_stored_energy: f32, // Wh
-    pub solar_nominal_output: f32,  // watts
-    pub charge_history: Vec<f32>,   // Wh
+pub struct SimParams {
+    pub load: f32,                 // watts
+    pub battery_capacity: f32,     // Wh
+    pub solar_nominal_output: f32, // watts
     pub latitude: f32,
-    pub history_dates: Vec<NaiveDateTime>,
-    pub now: NaiveDateTime,
     pub step_size: Duration,
     pub start_day: u32,
     pub end_day: u32,
-    pub solar_history: Vec<f32>,
-    pub daylight_history: Vec<f32>,
     pub initial_charge: f32,
     pub reduced_power_percent: f32,
     pub reduced_power_days: usize,
     pub reduced_power_days_cycle: usize,
-    day_in_cycle: usize,
     pub point_loads: HashMap<usize, InstantLoad>,
-    pub battery_overdrawn: bool,
 }
-impl SimState {
+impl Default for SimParams {
+    fn default() -> Self {
+        let mut state = SimParams::new();
+        state.battery_capacity = 1000.;
+        state.solar_nominal_output = 100.;
+        state.load = 25.;
+        state.latitude = 36.;
+        state
+    }
+}
+impl SimParams {
     #[must_use]
-    pub fn new() -> SimState {
-        SimState {
+    pub fn new() -> SimParams {
+        SimParams {
             load: 25.,
             battery_capacity: 1000.,
             solar_nominal_output: 100.,
-            current_stored_energy: 1.,
-            charge_history: Vec::new(),
             latitude: 36.,
-            history_dates: Vec::new(),
-            now: NaiveDateTime::new(
-                NaiveDate::from_ymd_opt(2023, 1, 1).unwrap_or_default(),
-                NaiveTime::default(),
-            ),
             step_size: Duration::minutes(30),
             start_day: 1,
             end_day: 364,
-            solar_history: Vec::new(),
-            daylight_history: Vec::new(),
             initial_charge: 1.,
             reduced_power_percent: 1.0,
             reduced_power_days: 0,
             reduced_power_days_cycle: 2,
-            day_in_cycle: 1,
             point_loads: HashMap::new(),
-            battery_overdrawn: false,
         }
     }
     #[must_use]
     pub fn read_point_loads(&self) -> f32 {
         self.point_loads.values().map(|l| l.energy).sum::<f32>()
     }
-    pub fn run_simulation(&mut self) {
+    #[must_use]
+    pub fn steady_load_energy(&self) -> f32 {
+        self.load * self.step_size.num_minutes() as f32 / 60.
+    }
+}
+#[derive(Debug, Clone)]
+pub struct SimOutputs {
+    pub charge_history: Vec<f32>, // Wh
+    pub history_dates: Vec<NaiveDateTime>,
+    pub current_stored_energy: f32,
+    pub now: NaiveDateTime,
+    pub solar_history: Vec<f32>,
+    pub daylight_history: Vec<f32>,
+    day_in_cycle: usize,
+    pub battery_overdrawn: bool,
+}
+impl SimOutputs {
+    #[must_use]
+    pub fn new() -> SimOutputs {
+        SimOutputs {
+            current_stored_energy: 1.,
+            charge_history: Vec::new(),
+            history_dates: Vec::new(),
+            now: NaiveDateTime::new(
+                NaiveDate::from_ymd_opt(2023, 1, 1).unwrap_or_default(),
+                NaiveTime::default(),
+            ),
+            solar_history: Vec::new(),
+            daylight_history: Vec::new(),
+            day_in_cycle: 1,
+            battery_overdrawn: false,
+        }
+    }
+    pub fn run_simulation(&mut self, params: &SimParams) {
         self.now = NaiveDate::from_ymd_opt(2023, 1, 1)
             .unwrap_or_default()
-            .with_ordinal(match self.start_day {
+            .with_ordinal(match params.start_day {
                 0 => 1,
-                _ => self.start_day,
+                _ => params.start_day,
             })
             .unwrap_or_default()
             .and_hms_opt(0, 0, 0)
             .unwrap_or_default();
 
-        self.current_stored_energy = self.initial_charge * self.battery_capacity;
+        self.current_stored_energy = params.initial_charge * params.battery_capacity;
         self.charge_history = Vec::new();
         self.history_dates = Vec::new();
         self.solar_history = Vec::new();
         self.daylight_history = Vec::new();
         self.battery_overdrawn = false;
+        self.day_in_cycle = 0;
 
         let end = NaiveDate::from_ymd_opt(2023, 12, 31)
             .unwrap_or_default()
-            .with_ordinal(match self.end_day {
+            .with_ordinal(match params.end_day {
                 0 => 1,
-                _ => self.end_day,
+                _ => params.end_day,
             })
             .unwrap_or_default()
             .and_hms_opt(0, 0, 0)
             .unwrap_or_default();
 
         while self.now < end {
-            self.step();
+            self.step(params);
         }
     }
-    pub fn step(&mut self) {
-        let delta = self.net_energy();
+    pub fn step(&mut self, params: &SimParams) {
+        let delta = self.net_energy(params);
         let unbounded_charge = self.current_stored_energy + delta;
 
         self.charge_history.push(self.current_stored_energy);
         if unbounded_charge < 0. {
             self.battery_overdrawn = true;
         }
-        self.current_stored_energy = clip(unbounded_charge, 0., self.battery_capacity);
+        self.current_stored_energy = clip(unbounded_charge, 0., params.battery_capacity);
         let last_day = self.now.day();
-        self.now += self.step_size;
+        self.now += params.step_size;
         if self.now.day() != last_day {
             self.day_in_cycle += 1;
-            if self.day_in_cycle > self.reduced_power_days_cycle {
+            if self.day_in_cycle > params.reduced_power_days_cycle {
                 self.day_in_cycle = 1;
             }
         }
         self.history_dates.push(self.now);
-        self.solar_history.push(self.solar_power());
+        self.solar_history.push(self.solar_power(params));
         self.daylight_history
-            .push(daylight_hours(self.latitude, self.now.ordinal0() as f32) as f32 / 3600.);
+            .push(daylight_hours(params.latitude, self.now.ordinal0() as f32) as f32 / 3600.);
     }
     #[must_use]
-    pub fn actual_solar_energy(&self) -> f32 {
-        self.solar_power() * bounded_daylight_hours(self.now, self.now + self.step_size)
+    pub fn actual_solar_energy(&self, params: &SimParams) -> f32 {
+        self.solar_power(params) * bounded_daylight_hours(self.now, self.now + params.step_size)
     }
     #[must_use]
-    pub fn steady_load_energy(&self) -> f32 {
-        self.load * self.step_size.num_minutes() as f32 / 60.
-    }
-    #[must_use]
-    pub fn point_load_energy(&self) -> f32 {
-        self.point_loads
+    pub fn point_load_energy(&self, params: &SimParams) -> f32 {
+        params
+            .point_loads
             .values()
-            .map(|l| l.energy(self.now, self.step_size))
+            .map(|l| l.energy(self.now, params.step_size))
             .sum::<f32>()
     }
     #[must_use]
-    pub fn net_energy(&self) -> f32 {
-        self.actual_solar_energy() - self.steady_load_energy() - self.point_load_energy()
+    pub fn net_energy(&self, params: &SimParams) -> f32 {
+        self.actual_solar_energy(params)
+            - params.steady_load_energy()
+            - self.point_load_energy(params)
     }
     #[must_use]
-    pub fn solar_power(&self) -> f32 {
+    pub fn solar_power(&self, params: &SimParams) -> f32 {
         let start = self.now;
-        let end = self.now + self.step_size;
+        let end = self.now + params.step_size;
 
-        let start_coeff = solar_production_curve(start, self.latitude);
-        let end_coeff = solar_production_curve(end, self.latitude);
+        let start_coeff = solar_production_curve(start, params.latitude);
+        let end_coeff = solar_production_curve(end, params.latitude);
         let avg_coeff = f32::midpoint(start_coeff, end_coeff);
-        let mut actual_solar_energy = self.solar_nominal_output * avg_coeff;
+        let mut actual_solar_energy = params.solar_nominal_output * avg_coeff;
 
-        if self.day_in_cycle <= self.reduced_power_days {
-            actual_solar_energy *= self.reduced_power_percent;
+        if self.day_in_cycle <= params.reduced_power_days {
+            actual_solar_energy *= params.reduced_power_percent;
         }
         actual_solar_energy
     }
 }
 
-impl Default for SimState {
+impl Default for SimOutputs {
     fn default() -> Self {
-        let mut state = SimState::new();
-        state.battery_capacity = 1000.;
-        state.solar_nominal_output = 100.;
-        state.load = 25.;
-        state.latitude = 36.;
+        let mut state = SimOutputs::new();
         state.battery_overdrawn = false;
         state
     }
@@ -199,28 +219,30 @@ fn clip<T: PartialOrd>(val: T, lower: T, upper: T) -> T {
 
 #[test]
 fn test_step_1() {
-    let mut state = SimState::new();
+    let mut state = SimOutputs::new();
+    let mut params = SimParams::new();
     state.now = NaiveDateTime::new(
         NaiveDate::from_ymd_opt(2023, 1, 1).unwrap(),
         NaiveTime::from_hms_opt(12, 0, 0).unwrap(),
     );
-    state.step_size = Duration::hours(2);
-    state.battery_capacity = 100.;
+    params.step_size = Duration::hours(2);
+    params.battery_capacity = 100.;
     state.current_stored_energy = 50.;
-    state.solar_nominal_output = 0.;
-    state.load = 20.;
-    state.step();
+    params.solar_nominal_output = 0.;
+    params.load = 20.;
+    state.step(&params);
     assert_eq!(state.current_stored_energy, 10.)
 }
 
 #[test]
 fn test_step_2() {
-    let mut state = SimState::new();
-    state.battery_capacity = 100.;
+    let mut state = SimOutputs::new();
+    let mut params = SimParams::new();
+    params.battery_capacity = 100.;
     state.current_stored_energy = 50.;
-    state.solar_nominal_output = 10.;
-    state.load = 20.;
-    state.step();
+    params.solar_nominal_output = 10.;
+    params.load = 20.;
+    state.step(&params);
     assert_eq!(state.current_stored_energy, 40.)
 }
 #[must_use]
@@ -353,16 +375,17 @@ pub fn sunset(date: NaiveDate, lat: f32) -> NaiveTime {
 
 #[test]
 fn test_solar_power_2() {
-    let mut state = SimState::new();
-    state.latitude = 0.;
-    state.reduced_power_days = 0;
+    let mut state = SimOutputs::new();
+    let mut params = SimParams::new();
+    params.latitude = 0.;
+    params.reduced_power_days = 0;
     state.now = NaiveDateTime::new(
         NaiveDate::from_ymd_opt(2023, 3, 1).unwrap(),
         NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
     );
-    state.step_size = Duration::seconds(1);
-    state.solar_nominal_output = 1.;
-    let net = state.solar_power();
+    params.step_size = Duration::seconds(1);
+    params.solar_nominal_output = 1.;
+    let net = state.solar_power(&params);
     println!("{net}");
     let expected = 0.5;
     assert!((net - expected).abs() < 0.01)

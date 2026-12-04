@@ -1,4 +1,4 @@
-use crate::{InstantLoad, LoadFrequency, SimState, Weekday};
+use crate::{InstantLoad, LoadFrequency, SimOutputs, SimParams, Weekday};
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use iced::{
     Element, Length,
@@ -39,7 +39,8 @@ pub enum LoadMessage {
 
 #[derive(Default)]
 pub struct AppState {
-    pub sim_state: SimState,
+    pub sim_state: SimOutputs,
+    pub params: SimParams,
     pub plot: DateLineChart,
     pub second_axis: SecondAxis,
     pub next_load_id: usize,
@@ -49,8 +50,9 @@ pub struct AppState {
 impl AppState {
     #[must_use]
     pub fn new() -> Self {
-        let mut state = SimState::new();
-        state.run_simulation();
+        let mut state = SimOutputs::new();
+        let params = SimParams::new();
+        state.run_simulation(&params);
         let frequency_labels = vec![
             "Hourly".to_string(),
             "Daily".to_string(),
@@ -66,6 +68,7 @@ impl AppState {
         );
         AppState {
             sim_state: state,
+            params,
             plot,
             second_axis: SecondAxis::None,
             next_load_id: 0,
@@ -79,44 +82,44 @@ impl AppState {
 
     pub fn update(&mut self, event: Message) {
         match event {
-            Message::BatteryCapacityChanged(capacity) => self.sim_state.battery_capacity = capacity,
+            Message::BatteryCapacityChanged(capacity) => self.params.battery_capacity = capacity,
             Message::SolarCapacityChanged(capacity) => {
-                self.sim_state.solar_nominal_output = capacity;
+                self.params.solar_nominal_output = capacity;
             }
-            Message::LoadChanged(load) => self.sim_state.load = load,
-            Message::LatitudeChanged(lat) => self.sim_state.latitude = lat,
+            Message::LoadChanged(load) => self.params.load = load,
+            Message::LatitudeChanged(lat) => self.params.latitude = lat,
             Message::StartDateChanged(day) => {
-                self.sim_state.start_day = day;
-                if self.sim_state.start_day > self.sim_state.end_day {
-                    self.sim_state.end_day = self.sim_state.start_day + 1;
+                self.params.start_day = day;
+                if self.params.start_day > self.params.end_day {
+                    self.params.end_day = self.params.start_day + 1;
                 }
             }
             Message::EndDateChanged(day) => {
-                self.sim_state.end_day = day;
-                if self.sim_state.start_day > self.sim_state.end_day {
-                    self.sim_state.start_day = self.sim_state.end_day - 1;
+                self.params.end_day = day;
+                if self.params.start_day > self.params.end_day {
+                    self.params.start_day = self.params.end_day - 1;
                 }
             }
             Message::ChartEvent(_) => (),
             Message::AxisChoiceChanged(axis) => self.second_axis = axis,
-            Message::InitialChargeChanged(charge) => self.sim_state.initial_charge = charge / 100.,
+            Message::InitialChargeChanged(charge) => self.params.initial_charge = charge / 100.,
             Message::ReducedPowerPercentChanged(percent) => {
-                self.sim_state.reduced_power_percent = percent as f32 / 100.;
+                self.params.reduced_power_percent = percent as f32 / 100.;
             }
-            Message::ReducedPowerDaysChanged(days) => self.sim_state.reduced_power_days = days,
+            Message::ReducedPowerDaysChanged(days) => self.params.reduced_power_days = days,
             Message::ReducedPowerDaysCycleChanged(cycle) => {
-                self.sim_state.reduced_power_days_cycle = cycle;
+                self.params.reduced_power_days_cycle = cycle;
             }
             Message::LoadMessage(id, message) => {
                 if message == LoadMessage::Delete {
-                    self.sim_state.point_loads.remove(&id);
+                    self.params.point_loads.remove(&id);
                 }
-                if let Some(load) = self.sim_state.point_loads.get_mut(&id) {
+                if let Some(load) = self.params.point_loads.get_mut(&id) {
                     load.update(message);
                 }
             }
             Message::NewLoad => {
-                self.sim_state.point_loads.insert(
+                self.params.point_loads.insert(
                     self.next_load_id,
                     InstantLoad {
                         time: NaiveTime::from_hms_opt(12, 0, 0).unwrap(),
@@ -129,7 +132,7 @@ impl AppState {
                 self.next_load_id += 1;
             }
         }
-        self.sim_state.run_simulation();
+        self.sim_state.run_simulation(&self.params);
         let mut labels = vec!["State of Charge".to_string()];
         let mut secondary_data = Vec::new();
         match self.second_axis {
@@ -154,64 +157,60 @@ impl AppState {
 
     pub fn view(&self) -> Element<'_, Message> {
         let battery_input = NumberInput::new(
-            &self.sim_state.battery_capacity,
+            &self.params.battery_capacity,
             0. ..=100000000000000.,
             Message::BatteryCapacityChanged,
         )
         .step(1.);
         let initial_charge_input = NumberInput::new(
-            &(self.sim_state.initial_charge * 100.),
+            &(self.params.initial_charge * 100.),
             0. ..=100.,
             Message::InitialChargeChanged,
         )
         .step(5.);
         let solar_input = NumberInput::new(
-            &self.sim_state.solar_nominal_output,
+            &self.params.solar_nominal_output,
             0. ..=100000000000000.,
             Message::SolarCapacityChanged,
         )
         .step(1.);
 
         let load_input = NumberInput::new(
-            &self.sim_state.load,
+            &self.params.load,
             0. ..=100000000000000.,
             Message::LoadChanged,
         )
         .step(1.);
 
         let lat_input = NumberInput::new(
-            &self.sim_state.latitude,
+            &self.params.latitude,
             0. ..=100000000000000.,
             Message::LatitudeChanged,
         )
         .step(1.);
 
-        let start_input = NumberInput::new(
-            &self.sim_state.start_day,
-            0..=365,
-            Message::StartDateChanged,
-        )
-        .step(1);
+        let start_input =
+            NumberInput::new(&self.params.start_day, 0..=365, Message::StartDateChanged).step(1);
 
         let end_input =
-            NumberInput::new(&self.sim_state.end_day, 0..=365, Message::EndDateChanged).step(1);
+            NumberInput::new(&self.params.end_day, 0..=365, Message::EndDateChanged).step(1);
 
         let reduced_power_percent_input = NumberInput::new(
-            &((self.sim_state.reduced_power_percent * 100.) as usize),
+            &((self.params.reduced_power_percent * 100.) as usize),
             0..=100,
             Message::ReducedPowerPercentChanged,
         )
         .step(10);
 
         let reduced_power_days = NumberInput::new(
-            &self.sim_state.reduced_power_days,
+            &self.params.reduced_power_days,
             0..=365,
             Message::ReducedPowerDaysChanged,
         )
         .step(1);
 
         let reduced_power_days_cycle = NumberInput::new(
-            &self.sim_state.reduced_power_days_cycle,
+            &self.params.reduced_power_days_cycle,
             0..=365,
             Message::ReducedPowerDaysCycleChanged,
         )
@@ -237,7 +236,7 @@ impl AppState {
         let new_load_button = Button::new("+")
             .width(Length::Fixed(25.))
             .on_press(Message::NewLoad);
-        let loads = keyed_column(self.sim_state.point_loads.iter().map(move |(id, l)| {
+        let loads = keyed_column(self.params.point_loads.iter().map(move |(id, l)| {
             (
                 l.id,
                 l.view(*id)

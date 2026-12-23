@@ -101,10 +101,7 @@ impl SimOutputs {
         self.history_dates = Vec::new();
         self.solar_history = Vec::new();
         self.daylight_history = Vec::new();
-<<<<<<< HEAD
-=======
         self.battery_overdrawn = false;
->>>>>>> 04fa9efea1447d3a23e3ce6f6d1f5d175f0d7b0b
         self.day_in_cycle = 0;
 
         let end = NaiveDate::from_ymd_opt(2023, 12, 31)
